@@ -24,7 +24,7 @@ public class UsuarioController {
 
     @PostMapping
     public ResponseEntity<UsuarioResponse> criar(@Valid @RequestBody UsuarioRequest r) {
-        return ResponseEntity.status(201).body(service.criarUsuario(r));
+        return ResponseEntity.status(201).body(service.criarTecnico(r));
     }
 
     @GetMapping
@@ -45,5 +45,10 @@ public class UsuarioController {
     @GetMapping("/{id}/chamados")
     public PageResponse<ChamadoResumoResponse> chamados(@PathVariable Long id, @RequestParam(required = false) StatusChamado status, @PageableDefault(size = 10, sort = "dataAbertura", direction = Sort.Direction.DESC) Pageable p) {
         return PageResponse.from(chamados.doUsuario(id, status, p), x -> x);
+    }
+
+    @PatchMapping("/{id}/desativar")
+    public UsuarioResponse desativar(@PathVariable Long id) {
+        return service.desativar(id);
     }
 }

@@ -37,8 +37,8 @@ public class ChamadoController {
     }
 
     @PatchMapping("/{id}/assumir")
-    public ChamadoResponse assumir(@PathVariable Long id, @Valid @RequestBody AssumirChamadoRequest r) {
-        return service.assumir(id, r.tecnicoId());
+    public ChamadoResponse assumir(@PathVariable Long id) {
+        return service.assumir(id);
     }
 
     @PatchMapping("/{id}/resolver")
@@ -47,8 +47,8 @@ public class ChamadoController {
     }
 
     @PatchMapping("/{id}/cancelar")
-    public ChamadoResponse cancelar(@PathVariable Long id, @Valid @RequestBody CancelarChamadoRequest r) {
-        return service.cancelar(id, r.solicitanteId());
+    public ChamadoResponse cancelar(@PathVariable Long id) {
+        return service.cancelar(id);
     }
 
     @PostMapping("/{id}/interacoes")

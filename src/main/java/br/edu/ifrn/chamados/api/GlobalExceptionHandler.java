@@ -25,7 +25,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler({MethodArgumentTypeMismatchException.class, IllegalArgumentException.class})
     ResponseEntity<ErroApi> bad(Exception e, HttpServletRequest r) {
-        return response(HttpStatus.BAD_REQUEST, "Parâmetro ou valor inválido: " + e.getMessage(), r);
+        return response(HttpStatus.BAD_REQUEST, "Parâmetro ou valor inválido", r);
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
@@ -36,6 +36,16 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(DataIntegrityViolationException.class)
     ResponseEntity<ErroApi> constraint(DataIntegrityViolationException e, HttpServletRequest r) {
         return response(HttpStatus.CONFLICT, "A operação viola uma restrição de integridade ou um valor único.", r);
+    }
+
+    @ExceptionHandler(org.springframework.security.access.AccessDeniedException.class)
+    ResponseEntity<ErroApi> proibido(Exception e, HttpServletRequest r) {
+        return response(HttpStatus.FORBIDDEN, "Acesso negado", r);
+    }
+
+    @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
+    ResponseEntity<ErroApi> ausente(Exception e, HttpServletRequest r) {
+        return response(HttpStatus.NOT_FOUND, "Recurso inexistente", r);
     }
 
     @ExceptionHandler(Exception.class)
