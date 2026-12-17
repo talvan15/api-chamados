@@ -1,7 +1,6 @@
 services:
   postgres:
     image: postgres:17
-    container_name: pg-chamados
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-chamados}
       POSTGRES_USER: ${POSTGRES_USER:-chamados}
@@ -18,11 +17,15 @@ services:
 
   api:
     build: .
-    container_name: api-chamados
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-chamados}
       DB_USERNAME: ${POSTGRES_USER:-chamados}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-chamados-local}
+      JWT_SECRET: ${JWT_SECRET:-}
+      JWT_EXPIRATION_SECONDS: ${JWT_EXPIRATION_SECONDS:-3600}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@ifrn.edu.br}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-AdminLocal!2026}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-DemoLocal!2026}
     ports:
       - "8080:8080"
     depends_on:

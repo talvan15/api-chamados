@@ -1,6 +1,9 @@
 package br.edu.ifrn.chamados.service;
 
 import br.edu.ifrn.chamados.api.ApiException;
+import br.edu.ifrn.chamados.mapper.*;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import br.edu.ifrn.chamados.api.PageSupport;
 import br.edu.ifrn.chamados.api.dto.*;
 import br.edu.ifrn.chamados.model.*;
@@ -14,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.*;
 
 @Service
+@RequiredArgsConstructor
 @Transactional
 public class CadastroService {
     private final SetorRepository setores;
@@ -21,12 +25,11 @@ public class CadastroService {
     private final UsuarioRepository usuarios;
     private final ChamadoRepository chamados;
 
-    public CadastroService(SetorRepository s, CategoriaRepository c, UsuarioRepository u, ChamadoRepository ch) {
-        setores = s;
-        categorias = c;
-        usuarios = u;
-        chamados = ch;
-    }
+    private final org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder senhas;
+    private final SetorMapper setorMapper;
+    private final CategoriaMapper categoriaMapper;
+    private final UsuarioMapper usuarioMapper;
+
 
     private <T> T require(Optional<T> o, String what) {
         return o.orElseThrow(() -> ApiException.naoEncontrado(what + " não encontrado(a)."));
@@ -59,26 +62,25 @@ public class CadastroService {
 
     @Transactional(readOnly = true)
     public Page<SetorResponse> listarSetores(String nome, Pageable p) {
-        return setores.findAll(setorNome(nome), PageSupport.cap(p)).map(SetorResponse::from);
+        return setores.findAll(setorNome(nome), PageSupport.cap(p)).map(setorMapper::toResponse);
     }
 
     @Transactional(readOnly = true)
     public SetorResponse setor(Long id) {
-        return SetorResponse.from(require(setores.findById(id), "Setor"));
+        return setorMapper.toResponse(require(setores.findById(id), "Setor"));
     }
 
     public SetorResponse criarSetor(SetorRequest r) {
         if (setores.existsBySiglaIgnoreCase(r.sigla())) throw ApiException.conflito("Já existe setor com esta sigla.");
-        return SetorResponse.from(setores.save(new Setor(r.nome().trim(), r.sigla().trim().toUpperCase())));
+        return setorMapper.toResponse(setores.save(setorMapper.toEntity(r)));
     }
 
     public SetorResponse atualizarSetor(Long id, SetorRequest r) {
         var s = require(setores.findById(id), "Setor");
         if (!s.getSigla().equalsIgnoreCase(r.sigla()) && setores.existsBySiglaIgnoreCase(r.sigla()))
             throw ApiException.conflito("Já existe setor com esta sigla.");
-        s.setNome(r.nome().trim());
-        s.setSigla(r.sigla().trim().toUpperCase());
-        return SetorResponse.from(s);
+        setorMapper.atualizar(r, s);
+        return setorMapper.toResponse(s);
     }
 
     public void excluirSetor(Long id) {
@@ -90,12 +92,12 @@ public class CadastroService {
 
     @Transactional(readOnly = true)
     public Page<CategoriaResponse> listarCategorias(String nome, Long setorId, Pageable p) {
-        return categorias.findAll(categoriaFiltros(nome, setorId), PageSupport.cap(p)).map(CategoriaResponse::from);
+        return categorias.findAll(categoriaFiltros(nome, setorId), PageSupport.cap(p)).map(categoriaMapper::toResponse);
     }
 
     @Transactional(readOnly = true)
     public CategoriaResponse categoria(Long id) {
-        return CategoriaResponse.from(require(categorias.findById(id), "Categoria"));
+        return categoriaMapper.toResponse(require(categorias.findById(id), "Categoria"));
     }
 
     @Transactional(readOnly = true)
@@ -106,15 +108,18 @@ public class CadastroService {
 
     public CategoriaResponse criarCategoria(CategoriaRequest r) {
         var s = require(setores.findById(r.setorId()), "Setor");
-        return CategoriaResponse.from(categorias.save(new Categoria(r.nome().trim(), r.descricao(), s)));
+        var categoria = categoriaMapper.toEntity(r);
+        categoria.setSetor(s);
+        return categoriaMapper.toResponse(categorias.save(categoria));
     }
 
     public CategoriaResponse atualizarCategoria(Long id, CategoriaRequest r) {
         var c = require(categorias.findById(id), "Categoria");
-        c.setNome(r.nome().trim());
-        c.setDescricao(r.descricao());
+        if (!c.getSetor().getId().equals(r.setorId()) && chamados.existsByCategoriaId(id))
+            throw ApiException.conflito("Categoria com chamados não pode mudar de setor.");
+        categoriaMapper.atualizar(r, c);
         c.setSetor(require(setores.findById(r.setorId()), "Setor"));
-        return CategoriaResponse.from(c);
+        return categoriaMapper.toResponse(c);
     }
 
     public void excluirCategoria(Long id) {
@@ -126,12 +131,24 @@ public class CadastroService {
 
     @Transactional(readOnly = true)
     public Page<UsuarioResponse> listarUsuarios(String nome, TipoUsuario tipo, Long setorId, Pageable p) {
-        return usuarios.findAll(usuarioFiltros(nome, tipo, setorId), PageSupport.cap(p)).map(UsuarioResponse::from);
+        return usuarios.findAll(usuarioFiltros(nome, tipo, setorId), PageSupport.cap(p)).map(usuarioMapper::toResponse);
     }
 
     @Transactional(readOnly = true)
     public UsuarioResponse usuario(Long id) {
-        return UsuarioResponse.from(require(usuarios.findById(id), "Usuário"));
+        return usuarioMapper.toResponse(require(usuarios.findById(id), "Usuário"));
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    public UsuarioResponse criarTecnico(UsuarioRequest r) {
+        validarTecnico(r);
+        return criarUsuario(new UsuarioRequest(r.nome(), r.email(), r.matricula(),
+                TipoUsuario.TECNICO, r.setorId(), r.senha()));
+    }
+
+    private void validarTecnico(UsuarioRequest r) {
+        if (r.setorId() == null || (r.tipo() != null && r.tipo() != TipoUsuario.TECNICO))
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Informe um técnico com setor.");
     }
 
     public UsuarioResponse criarUsuario(UsuarioRequest r) {
@@ -139,28 +156,49 @@ public class CadastroService {
             throw ApiException.conflito("Já existe usuário com este e-mail.");
         if (usuarios.existsByMatriculaIgnoreCase(r.matricula()))
             throw ApiException.conflito("Já existe usuário com esta matrícula.");
-        return UsuarioResponse.from(usuarios.save(montarUsuario(r)));
+        var u = usuarioMapper.toEntity(r);
+        if (r.setorId() != null) u.setSetor(require(setores.findById(r.setorId()), "Setor"));
+        u.setSenha(codificar(r.senha()));
+        return usuarioMapper.toResponse(usuarios.save(u));
     }
 
     public UsuarioResponse atualizarUsuario(Long id, UsuarioRequest r) {
-        var u = require(usuarios.findById(id), "Usuário");
+        validarTecnico(r);
+        var u = tecnico(id);
         if (!u.getEmail().equalsIgnoreCase(r.email()) && usuarios.existsByEmailIgnoreCase(r.email()))
             throw ApiException.conflito("Já existe usuário com este e-mail.");
         if (!u.getMatricula().equalsIgnoreCase(r.matricula()) && usuarios.existsByMatriculaIgnoreCase(r.matricula()))
             throw ApiException.conflito("Já existe usuário com esta matrícula.");
-        var novo = montarUsuario(r);
-        u.setNome(novo.getNome());
-        u.setEmail(novo.getEmail());
-        u.setMatricula(novo.getMatricula());
-        u.setTipo(novo.getTipo());
-        u.setSetor(novo.getSetor());
-        return UsuarioResponse.from(u);
+        if (!u.getSetor().getId().equals(r.setorId())) verificarAtendimentos(id);
+        usuarioMapper.atualizar(r, u);
+        u.setSetor(require(setores.findById(r.setorId()), "Setor"));
+        if (r.senha() != null) u.setSenha(codificar(r.senha()));
+        return usuarioMapper.toResponse(u);
     }
 
-    private Usuario montarUsuario(UsuarioRequest r) {
-        if (r.tipo() == TipoUsuario.TECNICO && r.setorId() == null)
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Técnico precisa pertencer a um setor.");
-        Setor s = r.setorId() == null ? null : require(setores.findById(r.setorId()), "Setor");
-        return new Usuario(r.nome().trim(), r.email().trim().toLowerCase(), r.matricula().trim(), r.tipo(), s);
+    private String codificar(String senha) {
+        if (senha == null || senha.isBlank() || senha.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72)
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Informe uma senha válida de até 72 bytes.");
+        return senhas.encode(senha);
+    }
+
+    private Usuario tecnico(Long id) {
+        var u = require(usuarios.findById(id), "Usuário");
+        if (u.getTipo() != TipoUsuario.TECNICO)
+            throw new ApiException(HttpStatus.FORBIDDEN, "Somente técnicos podem ser administrados.");
+        return u;
+    }
+
+    private void verificarAtendimentos(Long id) {
+        if (chamados.existsByTecnicoIdAndStatus(id, StatusChamado.EM_ATENDIMENTO))
+            throw ApiException.conflito("O técnico possui atendimento em andamento.");
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    public UsuarioResponse desativar(Long id) {
+        var u = tecnico(id);
+        verificarAtendimentos(id);
+        u.setAtivo(false);
+        return usuarioMapper.toResponse(u);
     }
 }
