@@ -11,7 +11,27 @@ import java.util.*;
 @Getter
 @Setter
 @NoArgsConstructor
-public class Usuario {
+public class Usuario implements org.springframework.security.core.userdetails.UserDetails {
+    @Column(nullable = false, length = 100)
+    private String senha;
+
+    @Column(nullable = false)
+    private boolean ativo = true;
+
+    @Override
+    public String getPassword() { return senha; }
+
+    @Override
+    public String getUsername() { return email; }
+
+    @Override
+    public boolean isEnabled() { return ativo; }
+
+    @Override
+    public List<org.springframework.security.core.authority.SimpleGrantedAuthority> getAuthorities() {
+        return List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_" + tipo));
+    }
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
