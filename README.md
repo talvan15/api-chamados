@@ -7,7 +7,7 @@ API REST para registrar e acompanhar solicitações de suporte no IFRN. O sistem
 O projeto contempla cinco recursos principais:
 
 - **Setores** e **categorias** para organizar as áreas responsáveis pelos atendimentos.
-- **Usuários**, classificados como `SOLICITANTE` ou `TECNICO`.
+- **Usuários**, classificados como `ADMIN`, `SOLICITANTE` ou `TECNICO`.
 - **Chamados**, com prioridade, status, local, datas e solução.
 - **Interações**, que registram as mensagens do solicitante e do técnico atribuído.
 
@@ -16,7 +16,7 @@ Um chamado começa em `ABERTO`. Um técnico do setor responsável pode assumi-lo
 ## Tecnologias
 
 - Java 21 e Spring Boot 4
-- Spring Web MVC, Spring Data JPA e Bean Validation
+- Spring Web MVC, Spring Data JPA, Bean Validation, MapStruct e Spring Security com JWT
 - PostgreSQL 17
 - Flyway para versionamento do esquema do banco
 - Docker e Docker Compose
@@ -53,66 +53,73 @@ Na primeira inicialização, o Flyway executa as migrations e cria as tabelas e 
 docker compose logs -f api
 ```
 
-## Começar a usar
+## Demonstração da versão 2
 
-Confira a API e os dados iniciais:
+Em um clone novo, basta executar `docker compose up`. Aguarde a mensagem de inicialização da API. Se já usou a v1, execute `docker compose up --build` para reconstruir a imagem mantendo o volume.
+
+| Perfil | E-mail | Senha local |
+|---|---|---|
+| ADMIN | admin@ifrn.edu.br | `AdminLocal!2026` |
+| SOLICITANTE | solicitante@ifrn.edu.br ou aluno@ifrn.edu.br | `DemoLocal!2026` |
+| TECNICO do setor COTIC | tecnico.cotic@ifrn.edu.br | `DemoLocal!2026` |
+| TECNICO do setor MANUT | tecnico.manut@ifrn.edu.br | `DemoLocal!2026` |
+
+Essas credenciais públicas servem apenas para desenvolvimento local. O Compose aceita `ADMIN_EMAIL`, `ADMIN_PASSWORD` e `DEMO_PASSWORD` antes da primeira inicialização. O seed grava hashes BCrypt e preserva as senhas nos próximos inícios. Contas personalizadas da v1 recebem senhas aleatórias desconhecidas. O admin pode definir uma nova senha para técnicos via PUT. Solicitantes antigos personalizados precisam de recuperação administrativa no banco.
+
+O token dura `JWT_EXPIRATION_SECONDS` (padrão 3600). Sem `JWT_SECRET`, o contêiner gera uma chave aleatória a cada início e invalida tokens anteriores. Para manter a chave, configure um segredo aleatório de pelo menos 32 bytes no ambiente. Mantenha o arquivo `.env` fora do Git.
+
+### Fluxo de cinco minutos
+
+Importe [a coleção do Postman](requests/chamados.postman_collection.json). Execute **Run collection** na ordem em um banco de teste. Se alterou as credenciais locais, ajuste `adminEmail`, `adminSenha` e `senhaDemo`. A coleção salva IDs e tokens automaticamente. A cada execução ficam cadastrados dados de demonstração e o técnico criado termina desativado.
+
+Para demonstrar manualmente, use [chamados.http](requests/chamados.http) em um cliente compatível com scripts HTTP do IntelliJ. Também é possível obter o token pelo terminal.
 
 ```bash
-curl "http://localhost:8080/setores?page=0&size=10"
-curl "http://localhost:8080/categorias?page=0&size=10"
-curl "http://localhost:8080/usuarios?page=0&size=10"
+curl -X POST http://localhost:8080/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"solicitante@ifrn.edu.br","senha":"DemoLocal!2026"}'
 ```
 
-Para abrir um chamado, envie um `POST` para `/chamados`, informando o solicitante e a categoria:
+Copie o campo `token` da resposta para a variável abaixo.
 
 ```bash
+TOKEN='cole-o-token-aqui'
 curl -X POST http://localhost:8080/chamados \
-  -H "Content-Type: application/json" \
-  -d '{
-    "titulo": "Projetor sem imagem",
-    "descricao": "O projetor liga, mas não exibe imagem.",
-    "local": "Bloco A, sala 4",
-    "categoriaId": 3,
-    "solicitanteId": 1,
-    "prioridade": "MEDIA"
-  }'
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"titulo":"Projetor sem imagem","descricao":"A tela fica preta","local":"Sala 4","categoriaId":3}'
+curl -H "Authorization: Bearer $TOKEN" 'http://localhost:8080/chamados?status=ABERTO&page=0&size=10&sort=dataAbertura,desc'
 ```
 
-O solicitante pode acompanhar seus chamados em `/usuarios/{id}/chamados`. Técnicos podem assumir e resolver chamados pelas rotas `/chamados/{id}/assumir` e `/chamados/{id}/resolver`. As mensagens são incluídas em `/chamados/{id}/interacoes`.
+## Permissões
 
-### Usuários de demonstração
+A identidade de quem executa a ação vem do JWT. O filtro valida a assinatura e a expiração e consulta a conta para verificar o ID, o perfil e a situação atual. O servidor não cria sessão.
 
-| ID | Perfil | E-mail | Setor |
-|---:|---|---|---|
-| 1 | SOLICITANTE | `solicitante@ifrn.edu.br` | — |
-| 2 | SOLICITANTE | `aluno@ifrn.edu.br` | — |
-| 3 | TECNICO | `tecnico.cotic@ifrn.edu.br` | COTIC |
-| 4 | TECNICO | `tecnico.manut@ifrn.edu.br` | MANUT |
-
-Esta versão não tem autenticação; as ações recebem o ID do usuário no corpo da requisição. Os dados de demonstração são criados pelas migrations iniciais.
-
-## Recursos da API
-
-| Recurso | Rotas principais |
+| Método e rota | Acesso |
 |---|---|
-| Setores | `/setores`, `/setores/{id}`, `/setores/{id}/categorias` |
-| Categorias | `/categorias`, `/categorias/{id}` |
-| Usuários | `/usuarios`, `/usuarios/{id}`, `/usuarios/{id}/chamados` |
-| Chamados | `/chamados`, `/chamados/{id}` |
-| Atendimento | `/chamados/{id}/assumir`, `/chamados/{id}/resolver`, `/chamados/{id}/cancelar`, `/chamados/{id}/interacoes` |
+| POST /auth/registrar | Público. Cria sempre SOLICITANTE com nome, email, matrícula e senha |
+| POST /auth/login | Público. Retorna token e expiraEm |
+| GET /setores, /setores/{id}, /setores/{id}/categorias | Todos os autenticados |
+| GET /categorias, /categorias/{id} | Todos os autenticados |
+| POST /setores, /categorias | ADMIN |
+| PUT e DELETE /setores/{id}, /categorias/{id} | ADMIN |
+| GET /usuarios, /usuarios/{id} | ADMIN |
+| POST /usuarios, PUT /usuarios/{id}, PATCH /usuarios/{id}/desativar | ADMIN, somente para técnicos com setor. Senha obrigatória na criação e opcional na edição |
+| GET /usuarios/{id}/chamados | ADMIN ou o próprio usuário, respeitando o setor do técnico |
+| POST /chamados | SOLICITANTE |
+| GET /chamados, /chamados/{id} | ADMIN vê todos, SOLICITANTE vê os próprios e TECNICO vê os do seu setor |
+| PATCH /chamados/{id}/assumir | TECNICO do setor, sem corpo |
+| POST /chamados/{id}/interacoes | Solicitante do chamado ou técnico atribuído, com `texto` |
+| PATCH /chamados/{id}/resolver | Técnico atribuído do setor, com `solucao` |
+| PATCH /chamados/{id}/cancelar | Solicitante do chamado aberto, sem corpo. Mantido da v1 |
 
-As coleções aceitam paginação com `page`, `size` e `sort`; o padrão é 10 itens por página e o máximo é 50. As listagens de setores, categorias, usuários e chamados também aceitam filtros por query string.
+Para preservar o atendimento, a API bloqueia troca de setor e desativação de técnico com atendimento em curso. Categorias com chamados vinculados permanecem no setor original.
 
-As respostas de erro incluem data e hora, código HTTP, mensagem e caminho da requisição. Os principais códigos são 400 para dados inválidos, 404 para recursos inexistentes e 409 para conflitos com as regras do sistema.
+As listas aceitam `page` a partir de zero, `size` padrão 10 e máximo 50 e `sort`. Setores aceitam `nome`, categorias também `setorId` e usuários também `tipo`. Chamados aceitam `status`, `prioridade`, `setorId`, `categoriaId`, `solicitanteId`, `tecnicoId`, `dataInicio` e `dataFim` (AAAA-MM-DD). Chamados por usuário aceitam `status`.
 
-## Organização do código
+Erros incluem `timestamp`, `status`, `mensagem` e `caminho`. Dados inválidos retornam 400, autenticação ausente ou inválida 401, acesso proibido 403, recurso inexistente 404 e conflito de negócio 409.
 
-- `model`: entidades e enumerações do domínio.
-- `repository`: acesso aos dados com Spring Data JPA.
-- `service`: regras de negócio e operações da aplicação.
-- `controller`: endpoints HTTP.
-- `api/dto`: formatos de entrada e saída e tratamento de erros.
-- `src/main/resources/db/migration`: migrations do Flyway e dados iniciais.
-- `requests/chamados.http`: exemplos de requisições para IDEs compatíveis com arquivos HTTP.
+## Persistência e código
 
-O esquema é criado pelas migrations do Flyway e validado pelo Hibernate na inicialização.
+O Flyway registra versão, descrição, checksum e resultado de cada migration em `flyway_schema_history`. Alterar o conteúdo de uma migration aplicada pode mudar seu checksum e interromper a próxima inicialização na validação. Correções entram em uma nova versão. O Hibernate usa `ddl-auto=validate` para conferir o mapeamento. Com `update`, a alteração automática do esquema dependeria do estado de cada banco, dificultando auditoria e reprodução em produção.
+
+Em `src/main/java/br/edu/ifrn/chamados`, os controllers recebem DTOs, os services aplicam as regras e os repositories acessam as entidades de `model`. Para a entrevista, consulte `security/JwtFilter.java`, `security/SecurityConfig.java` e os métodos `escopo` e `verificarAcesso` de `service/ChamadoService.java`. Os contratos de conversão ficam em `mapper`. Com Java 21, execute `./mvnw compile` para ver as implementações em `target/generated-sources/annotations/br/edu/ifrn/chamados/mapper`.
